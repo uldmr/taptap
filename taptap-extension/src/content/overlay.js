@@ -66,14 +66,14 @@ svg { display: block; }
 .frame::before { content: ""; position: absolute; inset: 0; border: 2px solid var(--tt-mark);
   box-shadow: inset 0 0 0 1px var(--tt-mark-line); }
 .frame::after { content: ""; position: absolute; inset: 0;
-  box-shadow: inset 0 0 0 1px var(--tt-mark-soft), inset 0 0 90px 10px var(--tt-mark-soft);
+  box-shadow: inset 0 0 0 1px var(--tt-mark-soft), inset 0 0 120px 16px var(--tt-mark-soft);
   animation: tt-breathe 6s ease-in-out infinite; }
-.frame .glow { position: absolute; inset: 0; pointer-events: none; opacity: .5;
+.frame .glow { position: absolute; inset: 0; pointer-events: none; opacity: .6;
   background:
     radial-gradient(120% 55% at 50% -10%, var(--tt-mark-soft), transparent 62%),
     radial-gradient(120% 55% at 50% 110%, var(--tt-mark-soft), transparent 62%);
   animation: tt-breathe 6s ease-in-out infinite; }
-@keyframes tt-breathe { 0%, 100% { opacity: .34 } 50% { opacity: .78 } }
+@keyframes tt-breathe { 0%, 100% { opacity: .45 } 50% { opacity: .95 } }
 @media (prefers-reduced-motion: reduce) { .frame::after, .frame .glow { animation: none } }
 
 .frame-tag { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
