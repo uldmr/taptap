@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createBridge } from '../mcp/bridge.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, 'dist');
@@ -288,6 +289,24 @@ async function prop(node, expression) {
   return res.result.value;
 }
 
+/** Panels are rebuilt on every render, so a node id found a moment ago may be gone. */
+async function clickByClass(cls, tries = 5) {
+  for (let i = 0; i < tries; i++) {
+    const node = await find(cls);
+    if (!node) {
+      await sleep(150);
+      continue;
+    }
+    try {
+      await prop(node, 'function(){ this.click(); return true }');
+      return true;
+    } catch {
+      await sleep(150);
+    }
+  }
+  throw new Error(`could not click .${cls}`);
+}
+
 async function clickNode(node) {
   if (!node) throw new Error('clickNode: node not found');
   await prop(node, 'function(){ this.click(); return true }');
@@ -415,7 +434,7 @@ check('markers re-anchor after reload', (await findAll('marker')).length === 2);
 // 8. submit builds one prompt from the page and the annotations
 const submit = await find('btn-submit');
 check('hud has a submit button', !!submit);
-await clickNode(submit);
+await clickByClass('btn-submit');
 const modal = await waitFor(() => find('modal'));
 check('submit opens the prompt panel', !!modal);
 const promptText = modal ? await prop(await find('modal-box'), 'function(){ return this.querySelector("textarea").value }') : '';
@@ -487,7 +506,7 @@ await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: '
 await sleep(250);
 
 // 12. the prompt tells an agent how to reach an element behind a disclosure
-await clickNode(await find('btn-submit'));
+await clickByClass('btn-submit');
 const modal2 = await waitFor(() => find('modal-box'));
 const promptText2 = modal2 ? await prop(modal2, 'function(){ return this.querySelector("textarea").value }') : '';
 check('the prompt counts three', promptText2.includes('- annotations: 3'));
@@ -547,6 +566,9 @@ if (tabTarget) {
   check('the toolbar button runs the worker', pressToggled);
   check('the toolbar button turns the mode on', (await waitFor(() => find('frame'), 5000)) !== null);
 
+  // The OS may already be dark: say light explicitly, so the check measures the switch.
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, page);
+  await sleep(200);
   const bgOf = async (cls) => {
     const node = await find(cls);
     return node ? prop(node, 'function(){ return getComputedStyle(this).backgroundColor }') : '';
@@ -569,6 +591,48 @@ if (tabTarget) {
   await press();
   check('the toolbar button turns the mode off', (await waitFor(async () => (await find('frame')) === null, 4000)) === true);
 }
+
+// 14. the MCP bridge: an agent asks for a page, the person submits, the answer
+//     travels back over 127.0.0.1 — the whole loop, no MCP client needed here
+const bridge = await createBridge();
+await evalSw(`(async () => {
+  await chrome.storage.local.set({ 'taptap:bridge': { enabled: true, port: ${bridge.port} } });
+  await globalThis.__taptapBridge.start();
+  return 'started';
+})()`);
+check('the extension connects to the bridge', !!(await waitFor(async () => bridge.connected(), 15000)));
+
+const currentUrl = await evalPage('location.href');
+const asked = await bridge.command('annotate', { url: currentUrl }, 20000).catch((err) => ({ error: err.message }));
+check('the bridge can ask for a page', !asked.error && asked.url === currentUrl, JSON.stringify(asked));
+check('the page is in annotation mode again', (await waitFor(() => find('frame'), 6000)) !== null);
+
+
+const status = await bridge.command('status', {}, 15000).catch((err) => ({ error: err.message }));
+check('status names the tab in the mode', !status.error && status.tabs.some((t) => t.url === currentUrl), JSON.stringify(status).slice(0, 200));
+
+// One node id at a time: every DOM.getDocument behind find() invalidates the last one.
+const agentChip = await find('agent');
+check('the hud says an agent is attached', !!agentChip && (await prop(agentChip, 'function(){ return this.classList.contains("on") }')) === true);
+check('switching the mode on and off leaves one panel set', (await findAll('hud')).length === 1);
+
+const submission = bridge.nextSubmission(12000);
+await clickByClass('btn-submit');
+const received = await submission.catch((err) => ({ error: err.message }));
+check('Submit reaches the bridge', !received.error && received.prompt.includes('Round the price up'), received.error || '');
+check('the submission carries the page url', !received.error && received.url === currentUrl);
+check('the submission carries structured annotations', !received.error && received.payload?.annotations?.length >= 1);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await sleep(300);
+
+const made = await bridge.command('annotate', { url: `${origin}/checkout` }, 25000).catch((err) => ({ error: err.message }));
+check('a page that is not open gets a new tab', !made.error && made.tabId > 0, JSON.stringify(made));
+const groups = await evalSw(`chrome.tabGroups.query({}).then((all) => all.map((g) => g.title))`);
+check('the new tab lands in the Agent group', Array.isArray(groups) && groups.includes('Agent'), JSON.stringify(groups));
+if (!made.error) await evalSw(`chrome.tabs.remove(${made.tabId}).then(() => 'closed')`);
+
+await bridge.close();
 
 const failed = checks.filter((c) => !c.ok);
 console.log(`\n${checks.length - failed.length}/${checks.length} checks passed · extension ${extensionId} · shots in .tmp/smoke`);

@@ -27,7 +27,8 @@ tap element → card with its attributes → your request → HUD → Submit →
 - A **draggable HUD** with the list, `Reset` (two clicks) and `Submit`.
 - **Submit** builds one Markdown prompt — page, stack, selector, attributes, classes,
   component chain, parent, text, HTML, and your request per element — and copies it to
-  the clipboard. No agent connection is needed for that.
+  the clipboard. With the local MCP bridge running it also reaches the agent that asked
+  for the page, without a copy and paste.
 - **Persistence**: annotations live in `chrome.storage.local`, keyed by origin + path,
   and come back after a reload or an SPA navigation. The mode itself survives a reload
   of the tab and is dropped when the browser closes.
@@ -149,7 +150,61 @@ The header carries the page URL, the detected stack (Next.js, Nuxt, SvelteKit, A
 Gatsby, Angular, Vue, Svelte, React, Solid, Alpine.js), the component of the last
 selection and the viewport size.
 
-## How it is built
+## Handing it to an agent (MCP)
+
+`Submit` always builds the prompt and puts it on the clipboard. When a local bridge is
+running, the same submission also goes to the agent that asked for the page — no copy,
+no paste, no cloud: one HTTP server on `127.0.0.1`.
+
+```bash
+npm run mcp            # the bridge on 127.0.0.1:9370, MCP on stdio
+```
+
+Register it with the client once:
+
+```bash
+# Claude Code
+claude mcp add -s user taptap -- node "$PWD/mcp/server.mjs"
+# Codex
+codex mcp add taptap -- node "$PWD/mcp/server.mjs"
+```
+
+Any other client takes the usual shape:
+
+```json
+{ "mcpServers": { "taptap": { "command": "node", "args": ["/absolute/path/to/taptap-extension/mcp/server.mjs"] } } }
+```
+
+| Tool | What it does |
+|---|---|
+| `annotate` | Switches annotation mode on for a page, in the person's own Chrome. An open tab with that URL is reused; otherwise a tab opens in the **Agent** group. |
+| `annotations_wait` | Blocks until the person presses `Submit` and returns the prompt plus the structured annotations. |
+| `annotations_list` | Every submission of this session. |
+| `bridge_status` | Whether the extension is connected and which tabs are in the mode. |
+
+The loop an agent follows:
+
+1. `annotate { url }` — “show me what should change here”.
+2. The person taps elements, writes requests, presses `Submit`. The HUD shows an **agent**
+   chip while a bridge is attached, so it is clear somebody is waiting.
+3. `annotations_wait` returns the markdown prompt with `payload` alongside it: selectors,
+   anchor candidates, component chains, page title and URL.
+
+Notes:
+
+- The extension finds a bridge that appears later within 30 seconds; the wait is 30s worst
+  case, not a reload.
+- Port `9370` by default. To use another one, either pass `--port <n>` to the server and
+  tell the extension, or keep the server on `--port 0` and read the port it prints:
+  ```js
+  // service worker console of taptap
+  chrome.storage.local.set({ 'taptap:bridge': { enabled: true, port: 9371 } })
+  chrome.storage.local.set({ 'taptap:bridge': { enabled: false } }) // opt out
+  ```
+- There is no authentication: any local process can talk to the bridge and ask for
+  annotation mode. It can never read a page, and nothing leaves the machine except what
+  the person types and presses Submit on.
+
 
 | File | Role |
 |---|---|
@@ -161,6 +216,11 @@ selection and the viewport size.
 | `src/content/stack.js` | framework detection from the DOM, and the page-world probe for component names |
 | `src/content/prompt.js` | the Markdown prompt and the JSON payload |
 | `src/content/store.js` | `chrome.storage.local` records per page |
+| `src/bridge.js` | the service worker's side of the bridge: long-poll, reconnect, events |
+| `shared/protocol.js` | the port, the command names and the event names both sides use |
+| `mcp/bridge.mjs` | the HTTP bridge: command queue, submission history, long-poll |
+| `mcp/tools.mjs` | the four MCP tools and the text they return |
+| `mcp/server.mjs` | the CLI: JSON-RPC over stdio plus the bridge |
 
 Three decisions worth knowing:
 
@@ -178,10 +238,11 @@ Three decisions worth knowing:
 ## Development
 
 ```bash
-npm test          # 19 unit tests: prompt building, panel placement, class names, page
-                  # keys, and the worker's tab decisions against a chrome stand-in
+npm test          # 32 tests: prompt building, panel placement, class names, page keys,
+                  # the worker's tab decisions against a chrome stand-in, and the bridge
+                  # plus the MCP server with the extension played by HTTP calls
 npm run build     # dist/
-npm run smoke     # real Chrome + real extension, 61 end-to-end checks, screenshots in .tmp/smoke
+npm run smoke     # real Chrome + real extension, 72 end-to-end checks, screenshots in .tmp/smoke
 npm run icons     # redraw icons/ from scripts/make-icons.mjs
 ```
 
@@ -192,14 +253,18 @@ anchored by `id`, one by `data-testid`), persistence, re-anchoring after a reloa
 the prompt content, component names from a React fiber, `Esc` back to a normal page,
 the frames that stay on annotated elements, `Enter` versus `Shift+Enter`, a modifier
 click opening a client-rendered menu and the annotation of an item inside it (including
-the `reveal` line in the prompt), the dark theme, and the toolbar button itself through
-`Extensions.triggerAction`.
+the `reveal` line in the prompt), the dark theme, the toolbar button itself through
+`Extensions.triggerAction`, and the whole MCP loop: the extension connects to a real
+bridge, an `annotate` command reaches Chrome, the page is switched on, `Submit` arrives
+at the bridge with its structured payload, and a page that is not open yet lands in the
+`Agent` tab group.
 
 ## Not here yet
 
-- Sending the prompt straight into an agent session (the bopbop WebSocket relay + an
-  `annotations.submit` MCP tool) — stage 4. Until then, `Submit` → clipboard.
-- An options page with an origin blocklist (the `BBM_ALLOW` idea), so the mode cannot
-  be switched on where it should not be.
+- An options page: today the bridge port and the off switch are two
+  `chrome.storage.local` keys, set from the service worker's console.
+- Speaking bopbop's relay as a second extension, so one MCP server could drive both.
+- An origin blocklist (the `BBM_ALLOW` idea), so the mode cannot be switched on where it
+  should not be.
 - Annotations inside iframes and closed shadow roots; touch gestures.
 - A screenshot with the markers attached to the prompt.

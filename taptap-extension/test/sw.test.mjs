@@ -12,7 +12,7 @@ import test from 'node:test';
 function fakeChrome({ sendMessage, executeScript, active = {} }) {
   const calls = { badge: [], title: [], executeScript: [], sendMessage: [] };
   const session = { 'taptap:active-tabs': { ...active } };
-  const listeners = { onMessage: [], onRemoved: [], onCommand: [], onStartup: [] };
+  const listeners = { onMessage: [], onRemoved: [], onCommand: [], onStartup: [], onInstalled: [], onAlarm: [] };
 
   return {
     calls,
@@ -22,7 +22,18 @@ function fakeChrome({ sendMessage, executeScript, active = {} }) {
           get: async (key) => ({ [key]: session[key] }),
           set: async (obj) => Object.assign(session, obj),
         },
+        // The bridge stays off here: its poll loop would keep the test process alive
+        // and it has its own tests in mcp/.
+        local: {
+          get: async () => ({ 'taptap:bridge': { enabled: false } }),
+          set: async () => {},
+        },
       },
+      alarms: {
+        create: () => {},
+        onAlarm: { addListener: (fn) => listeners.onAlarm.push(fn) },
+      },
+      tabGroups: { query: async () => [], update: async () => {} },
       action: {
         setBadgeText: async ({ tabId, text }) => calls.badge.push({ tabId, text }),
         setBadgeBackgroundColor: async () => {},
@@ -37,12 +48,17 @@ function fakeChrome({ sendMessage, executeScript, active = {} }) {
           return { ok: true };
         },
         query: async () => [],
+        get: async (id) => ({ id, url: HTTP_TAB.url, title: '', active: true }),
+        update: async () => {},
+        group: async () => 1,
         onRemoved: { addListener: (fn) => listeners.onRemoved.push(fn) },
       },
       commands: { onCommand: { addListener: (fn) => listeners.onCommand.push(fn) } },
       runtime: {
         onMessage: { addListener: (fn) => listeners.onMessage.push(fn) },
         onStartup: { addListener: (fn) => listeners.onStartup.push(fn) },
+        onInstalled: { addListener: (fn) => listeners.onInstalled.push(fn) },
+        getManifest: () => ({ version: '0.1.0' }),
       },
       scripting: {
         executeScript: async (opts) => {
@@ -70,6 +86,7 @@ async function loadWorker(fake) {
 
 const HTTP_TAB = { id: 7, url: 'https://example.com/checkout' };
 const lastBadge = (calls) => calls.badge.at(-1)?.text ?? '';
+const modeMessages = (calls) => calls.sendMessage.filter((m) => m.msg.type === 'taptap:set-active');
 
 // --- cases -----------------------------------------------------------------
 
@@ -80,8 +97,8 @@ test('a page that answers is activated without injecting anything', async () => 
   await toggle(HTTP_TAB);
 
   assert.equal(fake.calls.executeScript.length, 0, 'should not inject into a page that has the script');
-  assert.equal(fake.calls.sendMessage.length, 1);
-  assert.equal(fake.calls.sendMessage[0].msg.active, true);
+  assert.equal(modeMessages(fake.calls).length, 1);
+  assert.equal(modeMessages(fake.calls)[0].msg.active, true);
   assert.equal(lastBadge(fake.calls), 'ON');
   assert.deepEqual(fake.session['taptap:active-tabs'], { 7: true });
 });
@@ -96,7 +113,7 @@ test('an already-open tab gets the page script injected, then is activated', asy
   assert.equal(fake.calls.executeScript.length, 1, 'the page script should be injected once');
   assert.deepEqual(fake.calls.executeScript[0].files, ['content.js']);
   assert.equal(fake.calls.executeScript[0].target.tabId, 7);
-  assert.equal(fake.calls.sendMessage.length, 2, 'the second message is the one that counts');
+  assert.equal(modeMessages(fake.calls).length, 2, 'the second message is the one that counts');
   assert.equal(lastBadge(fake.calls), 'ON');
   assert.deepEqual(fake.session['taptap:active-tabs'], { 7: true });
 });
@@ -136,7 +153,7 @@ test('switching off clears the flag and asks the page to stop', async () => {
   await toggle(HTTP_TAB);
 
   assert.deepEqual(fake.session['taptap:active-tabs'], {});
-  assert.equal(fake.calls.sendMessage.length, 1);
-  assert.equal(fake.calls.sendMessage[0].msg.active, false);
+  assert.equal(modeMessages(fake.calls).length, 1);
+  assert.equal(modeMessages(fake.calls)[0].msg.active, false);
   assert.equal(lastBadge(fake.calls), '');
 });

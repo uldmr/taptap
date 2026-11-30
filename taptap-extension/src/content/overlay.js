@@ -182,6 +182,12 @@ kbd.vk { font-size: 9.5px; padding: 2px 4px; border-radius: 4px; border: 1px sol
   letter-spacing: .12em; text-transform: uppercase; }
 .brand i { width: 8px; height: 8px; border-radius: 2px; background: var(--tt-mark); display: inline-block;
   box-shadow: 0 0 10px var(--tt-mark-soft); }
+.agent { display: none; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border-radius: 999px;
+  background: var(--tt-accent-soft); color: var(--tt-accent); font: 600 9.5px/1 ui-monospace, monospace;
+  letter-spacing: .08em; text-transform: uppercase; }
+.agent.on { display: inline-flex; }
+.agent i { width: 5px; height: 5px; border-radius: 50%; background: currentColor;
+  animation: tt-pulse 2s ease-in-out infinite; }
 .count { margin-left: auto; font: 600 11px/1 ui-monospace, monospace; color: var(--tt-accent);
   background: var(--tt-accent-soft); padding: 4px 8px; border-radius: 999px; }
 .hud-list { max-height: 44vh; overflow: auto; padding: 4px; }
@@ -376,6 +382,7 @@ export class UI {
     this.toastEl = null;
     this.tipEl = null;
     this.hoverRect = null;
+    this.agent = false;
 
     this.bindTips();
   }
@@ -386,12 +393,31 @@ export class UI {
   }
 
   detach() {
+    // Every node goes: leaving the HUD in `root` would append a second one on the
+    // next activation, and the first would answer every query from then on.
     this.host.remove();
+    this.tips.replaceChildren();
+    this.cards.replaceChildren();
+    this.markers.replaceChildren();
     this.cardState = null;
+    this.hudEl?.remove();
     this.hudEl = null;
+    this.modalEl?.remove();
     this.modalEl = null;
+    this.toastEl?.remove();
+    this.toastEl = null;
     this.tipEl = null;
     this.hover.hidden = true;
+    this.frame.hidden = true;
+  }
+
+  /** Whether a local MCP bridge is attached, so the HUD can say an agent is waiting. */
+  setAgent(on) {
+    this.agent = !!on;
+    // Readable from the page's DevTools: the HUD state without opening the shadow root.
+    this.host.dataset.taptapAgent = this.agent ? '1' : '0';
+    const node = this.hudEl?.querySelector('.agent');
+    if (node) node.classList.toggle('on', this.agent);
   }
 
   /** True while the user holds the OS modifier: a click then belongs to the page. */
@@ -669,6 +695,9 @@ export class UI {
     const head = el('div', 'hud-head');
     const brand = el('span', 'brand');
     brand.append(el('i'), el('span', '', 'taptap'));
+    const agent = el('span', `agent${this.agent ? ' on' : ''}`);
+    agent.dataset.tip = 'An agent is waiting for your Submit';
+    agent.append(el('i'), el('span', '', 'agent'));
     const count = el('span', 'count', String(state.annotations.length));
     const fold = iconButton({
       name: state.collapsed ? 'chevronDown' : 'chevronUp',
@@ -678,7 +707,7 @@ export class UI {
       e.stopPropagation();
       handlers.onToggle?.();
     });
-    head.append(brand, count, fold);
+    head.append(brand, agent, count, fold);
 
     const list = el('div', 'hud-list');
     if (!state.annotations.length) {

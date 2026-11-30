@@ -4,7 +4,7 @@
 import { candidates, describe, fingerprint, localClass } from './anchor.js';
 import { accName } from './dom.js';
 import { UI } from './overlay.js';
-import { buildPrompt } from './prompt.js';
+import { buildPayload, buildPrompt } from './prompt.js';
 import { detectPage, probe } from './stack.js';
 import { loadAnnotations, loadHudPos, pageKey, saveAnnotations, saveHudPos } from './store.js';
 
@@ -62,7 +62,7 @@ function start() {
 
   // --- activation ----------------------------------------------------------
 
-  async function activate() {
+  async function activate(fromAgent = false) {
     if (active) return;
     active = true;
     ui.attach();
@@ -70,8 +70,19 @@ function start() {
     bind(true);
     startLoop();
     await loadPage();
-    ui.toast('Annotation mode · tap an element · Esc to exit');
+    ui.toast(
+      fromAgent
+        ? 'An agent is waiting for this page · annotate, then Submit'
+        : 'Annotation mode · tap an element · Esc to exit',
+    );
     askForProbe();
+    // The HUD says whether an agent is attached; ask rather than wait to be told.
+    chrome.runtime
+      .sendMessage({ type: 'taptap:hello' })
+      .then((res) => {
+        if (res) ui.setAgent(!!res.bridge);
+      })
+      .catch(() => {});
   }
 
   function deactivate() {
@@ -402,7 +413,20 @@ function start() {
       ui.toast('Write something on at least one element');
       return;
     }
-    const text = buildPrompt({ page: pageMeta(), annotations: items });
+    const page = pageMeta();
+    const text = buildPrompt({ page, annotations: items });
+    // Hand the same thing to the service worker: if a local bridge is running, this
+    // is what reaches the agent that asked for the page.
+    chrome.runtime
+      .sendMessage({
+        type: 'taptap:submitted',
+        prompt: text,
+        payload: buildPayload({ page, annotations: items }),
+        count: items.length,
+        url: location.href,
+        title: document.title,
+      })
+      .catch(() => {});
     ui.showPrompt({
       text,
       count: items.length,
@@ -470,10 +494,18 @@ function start() {
     })
     .catch(() => {});
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg?.type === 'taptap:ping') {
+      reply?.({ ok: true });
+      return;
+    }
+    if (msg?.type === 'taptap:bridge') {
+      ui.setAgent(!!msg.connected);
+      return;
+    }
     if (msg?.type !== 'taptap:set-active') return;
     if (msg.active) {
-      activate().then(() => {
+      activate(msg.by === 'agent').then(() => {
         if (hudPending) {
           ui.setHudPos(hudPending);
           hudPending = null;
@@ -487,6 +519,7 @@ function start() {
   chrome.runtime
     .sendMessage({ type: 'taptap:hello' })
     .then((res) => {
+      if (res?.bridge) ui.setAgent(true);
       if (res?.active) activate();
     })
     .catch(() => {});
