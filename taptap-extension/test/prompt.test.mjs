@@ -69,6 +69,25 @@ test('annotationBlock escapes backticks so the markdown stays intact', () => {
   assert.match(block, /\*\*Request:\*\* use `x` here/);
 });
 
+test('annotationBlock says how to reach an element behind a disclosure', () => {
+  const block = annotationBlock(
+    {
+      prompt: 'Use the brand colour.',
+      meta: { tag: 'button', selector: '[data-testid="sort-price"]', reveal: 'open menu' },
+    },
+    1,
+  );
+  assert.match(block, /- reveal: open the open menu first — the element is rendered only while it is open/);
+});
+
+test('annotationBlock flags an annotation that is not on the page right now', () => {
+  const block = annotationBlock(
+    { prompt: 'Still worth doing.', missing: true, meta: { tag: 'li', selector: 'li.item' } },
+    2,
+  );
+  assert.match(block, /- note: this element was not in the page when the prompt was built/);
+});
+
 test('buildPayload keeps the data an agent bridge needs', () => {
   const payload = buildPayload({ page, annotations: [annotation, { prompt: '' }] });
   assert.equal(payload.annotations.length, 1);

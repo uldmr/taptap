@@ -46,6 +46,7 @@ export function annotationBlock(annotation, number) {
   const component = componentLine(meta);
   if (component) lines.push(`- component: ${component}`);
   if (meta.accessibleName) lines.push(`- name: ${quote(meta.accessibleName)}`);
+  if (meta.reveal) lines.push(`- reveal: open the ${clean(meta.reveal)} first — the element is rendered only while it is open`);
   if (meta.path && meta.path !== meta.selector) lines.push(`- path: ${code(meta.path)}`);
   if (meta.text) lines.push(`- text: ${quote(meta.text)}`);
   if (meta.parent) {
@@ -56,6 +57,13 @@ export function annotationBlock(annotation, number) {
     lines.push(`- parent: ${bits.join(' · ')}`);
   }
   if (meta.html) lines.push(`- html: ${code(meta.html)}`);
+  if (annotation.missing) {
+    lines.push(
+      '- note: this element was not in the page when the prompt was built — it is rendered',
+      '  after an interaction (a menu, a tab, a dialog). Open it the way `reveal` says before',
+      '  looking for the element.',
+    );
+  }
   lines.push('');
   lines.push(`**Request:** ${annotation.prompt.trim()}`);
   return lines.join('\n');

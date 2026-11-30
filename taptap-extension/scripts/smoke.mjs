@@ -62,6 +62,9 @@ const FIXTURE = `<!doctype html>
   button { padding: 10px 16px; font-size: 15px; border: 0; border-radius: 8px; background: #0ea5e9; color: #fff; }
   main { padding: 40px 24px; max-width: 640px; }
   .Intro_text__q9Xyz { color: #334155; }
+  #sort-wrap { margin-top: 18px; }
+  #sort-menu { margin-top: 8px; display: grid; gap: 4px; }
+  #sort-menu button { background: #f1f5f9; color: #0f172a; justify-self: start; }
 </style></head>
 <body>
   <header class="Header_header__x5dIN">
@@ -74,7 +77,23 @@ const FIXTURE = `<!doctype html>
   </header>
   <main class="Checkout_main__a1b2">
     <p class="Intro_text__q9Xyz">This copy is here so there is something worth rewriting.</p>
+    <div id="sort-wrap">
+      <button type="button" id="open-sort" data-testid="open-sort">Sort</button>
+    </div>
   </main>
+  <script>
+    // A menu that only exists after a click: the markup for its items is created
+    // on demand, which is the case a modifier click has to make reachable.
+    document.getElementById('open-sort').addEventListener('click', () => {
+      if (document.getElementById('sort-menu')) return;
+      const menu = document.createElement('div');
+      menu.id = 'sort-menu';
+      menu.setAttribute('role', 'menu');
+      menu.innerHTML = '<button type="button" role="menuitem" data-testid="sort-price">Price</button>' +
+        '<button type="button" role="menuitem" data-testid="sort-rating">Rating</button>';
+      document.getElementById('sort-wrap').append(menu);
+    });
+  </script>
 </body></html>`;
 
 const REACT_FIXTURE = `<!doctype html>
@@ -408,7 +427,78 @@ check('prompt names the page', promptText.includes('Checkout — Taptap fixture'
 check('prompt says how many annotations', promptText.includes('- annotations: 2'));
 await shot('03-prompt');
 
-// 9. component names come from the page world: a React fiber on a page that has
+// 9. an annotated element keeps its outline, and the number is a badge on it
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await sleep(300);
+const frames = await findAll('marker');
+check('every annotation keeps a frame', frames.length === 2);
+const firstBadge = frames[0] ? await prop(frames[0], 'function(){ return this.querySelector(".marker-badge")?.textContent }') : '';
+check('the number sits on the frame', firstBadge === '1', firstBadge || 'no badge');
+
+// 10. a menu that only exists after a click: the modifier click gives it to the
+//     page, a plain click annotates the trigger instead
+const sort = await center('#open-sort');
+await move(sort.x, sort.y);
+await click(sort.x, sort.y);
+check('a plain click annotates the trigger', (await waitFor(() => find('card'))) !== null);
+check('the page never saw that click', (await evalPage(`!document.getElementById('sort-menu')`)) === true);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await sleep(250);
+
+const MOD = 4; // Input.dispatchMouseEvent modifiers: Alt 1, Ctrl 2, Meta 4, Shift 8
+await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: sort.x, y: sort.y, button: 'left', clickCount: 1, modifiers: MOD }, page);
+await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: sort.x, y: sort.y, button: 'left', clickCount: 1, modifiers: MOD }, page);
+check('the modifier click reaches the page', (await waitFor(() => evalPage(`!!document.getElementById('sort-menu')`), 3000)) === true);
+
+const priceSort = await center('[data-testid="sort-price"]');
+await move(priceSort.x, priceSort.y);
+await click(priceSort.x, priceSort.y);
+const revealCard = await waitFor(() => find('card'));
+check('an element inside the opened menu can be annotated', !!revealCard);
+const revealCardHtml = revealCard ? await html(revealCard) : '';
+check('the card says what opened it', revealCardHtml.includes('open menu'), '');
+await cdp.send('Input.insertText', { text: 'Sort by price is the default on phones.' }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, page);
+await sleep(300);
+check('enter saves the card', (await find('card')) === null);
+check('the new frame is there', (await findAll('marker')).length === 3);
+check('the hud counts three', (await prop(await find('count'), 'function(){ return this.textContent }')) === '3');
+
+// 11. shift+enter is a line break, not a save
+const intro = await center('.Intro_text__q9Xyz');
+await move(intro.x, intro.y);
+await click(intro.x, intro.y);
+const lineCard = await waitFor(() => find('card'));
+await cdp.send('Input.insertText', { text: 'First line' }, page);
+// CDP only produces the default action of Enter when the text comes along.
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', modifiers: 8, windowsVirtualKeyCode: 13, text: '\r' }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', modifiers: 8, windowsVirtualKeyCode: 13 }, page);
+await sleep(200);
+await cdp.send('Input.insertText', { text: 'Second line' }, page);
+const areaValue = lineCard ? await prop(lineCard, 'function(){ return this.querySelector("textarea").value }') : '';
+check('shift+enter keeps the card open', (await find('card')) !== null);
+check('shift+enter breaks the line', /\n/.test(areaValue) && areaValue.includes('Second line'), JSON.stringify(areaValue));
+check('nothing was saved by the line break', (await prop(await find('count'), 'function(){ return this.textContent }')) === '3');
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await sleep(250);
+
+// 12. the prompt tells an agent how to reach an element behind a disclosure
+await clickNode(await find('btn-submit'));
+const modal2 = await waitFor(() => find('modal-box'));
+const promptText2 = modal2 ? await prop(modal2, 'function(){ return this.querySelector("textarea").value }') : '';
+check('the prompt counts three', promptText2.includes('- annotations: 3'));
+check('the prompt names the disclosure', promptText2.includes('- reveal: open the open menu first'));
+check('the prompt carries the menu request', promptText2.includes('Sort by price is the default'));
+await shot('04-reveal');
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
+await sleep(300);
+
+// 13. component names come from the page world: a React fiber on a page that has
 //    no live React, so this exercises the probe bridge and nothing else
 await cdp.send('Page.navigate', { url: `${origin}/react` }, page);
 await sleep(1600);
@@ -456,6 +546,26 @@ if (tabTarget) {
   const pressToggled = await Promise.race([press().then(() => true), sleep(6000).then(() => false)]);
   check('the toolbar button runs the worker', pressToggled);
   check('the toolbar button turns the mode on', (await waitFor(() => find('frame'), 5000)) !== null);
+
+  const bgOf = async (cls) => {
+    const node = await find(cls);
+    return node ? prop(node, 'function(){ return getComputedStyle(this).backgroundColor }') : '';
+  };
+  const lightHud = await bgOf('hud');
+
+  // 12. the panels follow the OS theme; the marks on the page stay one colour
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, page);
+  await sleep(300);
+  const darkHud = await bgOf('hud');
+  check('the panels switch to the dark theme', lightHud !== darkHud && !!darkHud, `${lightHud} -> ${darkHud}`);
+  const markColour = await (async () => {
+    const node = await find('frame');
+    return node ? prop(node, 'function(){ return getComputedStyle(this, "::before").borderTopColor }') : '';
+  })();
+  check('the marks keep their page colour in the dark theme', /14,\s*165,\s*233/.test(markColour), markColour);
+  await shot('06-dark');
+  await cdp.send('Emulation.setEmulatedMedia', { features: [] }, page);
+
   await press();
   check('the toolbar button turns the mode off', (await waitFor(async () => (await find('frame')) === null, 4000)) === true);
 }

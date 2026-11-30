@@ -110,8 +110,15 @@ function start() {
   const onScroll = () => {
     pointerDirty = true;
   };
+  /**
+   * The OS modifier means "give this click to the page": it is how a menu, a tab or
+   * a dialog gets opened, and the elements inside it can be annotated afterwards.
+   * On a Mac that is ⌘, because Ctrl+click is the context menu there.
+   */
+  const modHeld = (e) => (ui.keys.mac ? e.metaKey : e.ctrlKey);
   const onClick = (e) => {
     if (e.composedPath().includes(ui.host)) return; // our own panel
+    if (modHeld(e)) return; // the page gets this one, unchanged
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -124,10 +131,15 @@ function start() {
   };
   const swallow = (e) => {
     if (e.composedPath().includes(ui.host)) return;
+    if (modHeld(e)) return;
     e.stopPropagation();
     if (e.type !== 'mouseup') e.preventDefault();
   };
   const onKey = (e) => {
+    if (e.key === 'Meta' || e.key === 'Control') {
+      ui.setPassThrough(true);
+      return;
+    }
     if (e.key !== 'Escape') return;
     if (ui.hasPrompt()) {
       e.preventDefault();
@@ -143,6 +155,9 @@ function start() {
     e.preventDefault();
     deactivate();
   };
+  const onKeyUp = (e) => {
+    if (e.key === 'Meta' || e.key === 'Control') ui.setPassThrough(false);
+  };
 
   function bind(on) {
     const method = on ? 'addEventListener' : 'removeEventListener';
@@ -155,6 +170,8 @@ function start() {
     document[method]('auxclick', swallow, true);
     window[method]('scroll', onScroll, { capture: true, passive: true });
     window[method]('keydown', onKey, true);
+    window[method]('keyup', onKeyUp, true);
+    if (!on) ui.setPassThrough(false);
   }
 
   // --- hover ---------------------------------------------------------------
@@ -261,6 +278,12 @@ function start() {
       annotations = [];
     }
     render();
+    const lost = annotations.filter((a) => !a.el || !a.el.isConnected).length;
+    if (lost && active) {
+      ui.toast(
+        `${lost} annotation${lost === 1 ? '' : 's'} could not be found on this page — it is still in the list and in the prompt`,
+      );
+    }
   }
 
   // Kept local so a broken anchor never takes the whole engine down.
@@ -295,16 +318,20 @@ function start() {
   // --- rendering -----------------------------------------------------------
 
   function render() {
-    const items = annotations.map((a, i) => ({ ...a, index: i + 1 }));
+    const items = annotations.map((a, i) => {
+      const connected = !!a.el && a.el.isConnected;
+      return { ...a, index: i + 1, missing: !connected, rect: connected ? a.el.getBoundingClientRect() : null };
+    });
     markerItems = items.map((a) => ({
       el: a.el,
       index: a.index,
       title: a.prompt || '',
-      rect: a.el && a.el.isConnected ? a.el.getBoundingClientRect() : null,
+      rect: a.rect,
+      missing: a.missing,
       onOpen: () => edit(a.id),
     }));
 
-    ui.renderMarkers(markerItems.filter((m) => m.el && m.el.isConnected));
+    ui.renderMarkers(markerItems.filter((m) => !m.missing));
     ui.renderHud(
       {
         annotations: items.map((a) => ({
@@ -312,6 +339,7 @@ function start() {
           selector: a.meta?.selector || a.meta?.tag || '',
           prompt: a.prompt || '',
           tag: a.meta?.tag,
+          missing: a.missing,
         })),
         collapsed: hudCollapsed,
         confirmReset,
@@ -367,7 +395,9 @@ function start() {
   }
 
   function submit() {
-    const items = annotations.filter((a) => a.prompt?.trim());
+    const items = annotations
+      .filter((a) => a.prompt?.trim())
+      .map((a) => ({ ...a, missing: !a.el || !a.el.isConnected }));
     if (!items.length) {
       ui.toast('Write something on at least one element');
       return;

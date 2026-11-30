@@ -21,7 +21,9 @@ tap element → card with its attributes → your request → HUD → Submit →
 - A **card** with the element's `id`, `name`, `type`, `role`, test id, classes and
   component name, plus the textarea for the request. It follows its element while you
   scroll and picks the side with room (top by default, then bottom, right, left).
-- **Many annotations per page**, each with a numbered marker; edit or delete any of them.
+  `Enter` saves, `Shift`+`Enter` is a line break.
+- **Many annotations per page**. An annotated element keeps its outline, with the number
+  as a badge stuck in the corner of it; edit or delete any of them.
 - A **draggable HUD** with the list, `Reset` (two clicks) and `Submit`.
 - **Submit** builds one Markdown prompt — page, stack, selector, attributes, classes,
   component chain, parent, text, HTML, and your request per element — and copies it to
@@ -68,9 +70,30 @@ and something else is wrong". The service worker's console (`chrome://extensions
 |---|---|
 | `Alt+A` | toggle annotation mode |
 | `Esc` | close the card, then the prompt, then leave the mode |
-| `⌘↵` / `Ctrl+↵` | save the request in the card |
+| `Enter` | save the request in the card |
+| `Shift` + `Enter` | a line break inside the request |
+| `⌘` click (`Ctrl` click) | give this one click to the page |
 
-Rebind `Alt+A` at `chrome://extensions/shortcuts` if it clashes.
+Rebind `Alt+A` at `chrome://extensions/shortcuts` if it clashes. Every hint in the UI
+uses the modifier of the OS it runs on: `⌘↵` on a Mac, `Ctrl+Enter` elsewhere.
+
+## The modifier click
+
+Annotating a menu item, a tab or a dialog is impossible while a plain click is swallowed:
+the markup only exists after the thing is opened. Holding the OS modifier passes the
+click through untouched — the page opens its menu, and its items can be annotated
+normally afterwards. The frame turns dashed while the modifier is held, so it is always
+clear which click you are about to make.
+
+What happens to such an annotation is described under *Elements that are not there yet*.
+
+## Look
+
+The marks that sit on the page are one mid-tone cyan (`#0EA5E9`) with a dark hairline, so
+they read on a white page and on a black one. The panels follow the OS light/dark
+preference: white glass with a darker cyan for text on light, near-black glass with the
+bopbop `#38BDF8` accent on dark. Primary actions carry an icon and a label, secondary
+ones are icons with tooltips.
 
 ## How an element is anchored
 
@@ -88,6 +111,21 @@ candidate that finds exactly one element whose tag matches:
 
 An element that no candidate finds again is reported in the HUD instead of being
 silently re-attached to a lookalike.
+
+## Elements that are not there yet
+
+Client-rendered pages do not keep a menu, a tab panel or a dialog in the DOM while it is
+closed: there is nothing to tap, and nothing to find again after a reload.
+
+- **Opening it is the modifier click** (above), so the markup exists before you annotate.
+- **The card and the prompt record what opened it.** An element inside an open container
+  carries `opened by: open menu`, `tab panel "Rooms"`, `details "Filters"` or
+  `dialog "Filters"` — on the card as an attribute, in the prompt as `- reveal: …`, so an
+  agent knows it has to open the same thing before looking for the element.
+- **An annotation that resolves to nothing after a reload is kept, not dropped.** It stays
+  in the HUD marked *not on the page*, keeps its stored selector, path and HTML, and the
+  prompt adds `- note: this element was not in the page when the prompt was built`.
+  A toast says how many were lost, so nothing disappears quietly.
 
 ## What goes into the prompt
 
@@ -140,10 +178,10 @@ Three decisions worth knowing:
 ## Development
 
 ```bash
-npm test          # 17 unit tests: prompt building, panel placement, class names, page
+npm test          # 19 unit tests: prompt building, panel placement, class names, page
                   # keys, and the worker's tab decisions against a chrome stand-in
 npm run build     # dist/
-npm run smoke     # real Chrome + real extension, 43 end-to-end checks, screenshots in .tmp/smoke
+npm run smoke     # real Chrome + real extension, 61 end-to-end checks, screenshots in .tmp/smoke
 npm run icons     # redraw icons/ from scripts/make-icons.mjs
 ```
 
@@ -152,8 +190,10 @@ npm run icons     # redraw icons/ from scripts/make-icons.mjs
 page, activation, cursor, hover label, card attributes, saving two annotations (one
 anchored by `id`, one by `data-testid`), persistence, re-anchoring after a reload,
 the prompt content, component names from a React fiber, `Esc` back to a normal page,
-and the toolbar button itself through `Extensions.triggerAction` — the same path a
-click takes, so the badge and the worker's toggle are exercised too.
+the frames that stay on annotated elements, `Enter` versus `Shift+Enter`, a modifier
+click opening a client-rendered menu and the annotation of an item inside it (including
+the `reveal` line in the prompt), the dark theme, and the toolbar button itself through
+`Extensions.triggerAction`.
 
 ## Not here yet
 

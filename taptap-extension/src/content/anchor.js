@@ -98,6 +98,44 @@ function htmlOf(el, max = 300) {
   return clip(norm(clone.outerHTML), max);
 }
 
+const shortText = (node, max = 40) => clip(norm(node.getAttribute?.('aria-label') || textOf(node, 80)), max);
+
+/**
+ * Why an element might not be on the page until something is opened.
+ *
+ * Client-rendered menus, tab panels and dialogs are not in the DOM — or are empty
+ * — while closed, so an annotation on one of them is only findable again after the
+ * same disclosure is opened. When the element sits inside a container that exists
+ * because it is open, say which one, so the prompt can tell an agent to open it.
+ */
+export function revealHint(el) {
+  let node = el;
+  for (let i = 0; node && node !== document.body && i < 16; i++, node = node.parentElement) {
+    if (node.matches?.('dialog[open], [role="dialog"], [role="alertdialog"]')) {
+      const name = shortText(node);
+      return `dialog${name ? ` “${name}”` : ''}`;
+    }
+    if (node.matches?.('details[open]')) {
+      const summary = node.querySelector('summary');
+      return `details${summary ? ` “${shortText(summary)}”` : ''}`;
+    }
+    if (node.matches?.('[role="tabpanel"]')) {
+      const id = node.id;
+      let tab = null;
+      try {
+        tab = id ? document.querySelector(`[role="tab"][aria-controls="${CSS.escape(id)}"]`) : null;
+      } catch {
+        tab = null;
+      }
+      return `tab panel${tab ? ` “${shortText(tab)}”` : ''}`;
+    }
+    if (node.matches?.('[role="menu"]')) return 'open menu';
+    if (node.matches?.('[role="listbox"]')) return 'open list';
+    if (node.matches?.('[popover]')) return 'popover';
+  }
+  return '';
+}
+
 /**
  * Everything the card and the prompt show about one element.
  * `stack` comes from stack.js: { name, component, parentComponent, ... }.
@@ -138,6 +176,7 @@ export function describe(el, stack = {}) {
     component: stack.component || stack.chain?.[0] || '',
     componentChain: stack.chain || [],
     stackVersion: stack.version || '',
+    reveal: revealHint(el),
   };
 }
 
