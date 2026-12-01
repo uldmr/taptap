@@ -31,6 +31,9 @@ tap element → card with its attributes → your request → HUD → Submit →
   whenever the page has at least one annotation: open it, read it, copy it. It is built
   from the page as it is at that moment: page, stack, selector, attributes, classes,
   component chain, parent, text, HTML, and your request per element.
+- **Every submission is kept** in this browser (the last 200) and listed on the history
+  page — page, time, annotations, the requests themselves, and the whole prompt with a
+  Copy button. The clock icon in the HUD opens it.
 - **Persistence**: annotations live in `chrome.storage.local`, keyed by origin + path,
   and come back after a reload or an SPA navigation. The mode itself survives a reload
   of the tab and is dropped when the browser closes.
@@ -152,6 +155,19 @@ The header carries the page URL, the detected stack (Next.js, Nuxt, SvelteKit, A
 Gatsby, Angular, Vue, Svelte, React, Solid, Alpine.js), the component of the last
 selection and the viewport size.
 
+## History
+
+The clock button in the HUD opens `history.html`: every submission, newest first, with
+the page it came from, the time, how many annotations it carried, the requests as a list,
+and the full prompt behind a disclosure with **Copy prompt**.
+
+- Stored in `chrome.storage.local` under `taptap:submissions`, last 200, in this browser
+  only. Nothing is uploaded anywhere.
+- **Clear history** takes two clicks.
+- The local bridge keeps its own copy on disk, `~/.taptap/submissions.jsonl` (last 200,
+  `--no-history` turns it off, `--history <path>` moves it), so an agent's
+  `annotations_list` still answers after the MCP server is restarted.
+
 ## Handing it to an agent (MCP)
 
 `Submit` always builds the prompt and puts it on the clipboard. When a local bridge is
@@ -236,6 +252,7 @@ Notes:
 | `src/content/stack.js` | framework detection from the DOM, and the page-world probe for component names |
 | `src/content/prompt.js` | the Markdown prompt and the JSON payload |
 | `src/content/store.js` | `chrome.storage.local` records per page |
+| `history.html` + `src/history.js` | the submissions page: reads `taptap:submissions` and renders it |
 | `src/bridge.js` | the service worker's side of the bridge: long-poll, reconnect, events |
 | `shared/protocol.js` | the port, the command names and the event names both sides use |
 | `mcp/bridge.mjs` | the HTTP bridge: command queue, submission history, long-poll |
@@ -258,11 +275,12 @@ Three decisions worth knowing:
 ## Development
 
 ```bash
-npm test          # 32 tests: prompt building, panel placement, class names, page keys,
-                  # the worker's tab decisions against a chrome stand-in, and the bridge
-                  # plus the MCP server with the extension played by HTTP calls
+npm test          # 44 tests: prompt building, panel placement, class names, page keys,
+                  # the worker's tab decisions against a chrome stand-in, the bridge and
+                  # MCP server with the extension played by HTTP calls, the submission
+                  # client with its outbox, and the history page's helpers
 npm run build     # dist/
-npm run smoke     # real Chrome + real extension, 72 end-to-end checks, screenshots in .tmp/smoke
+npm run smoke     # real Chrome + real extension, 83 end-to-end checks, screenshots in .tmp/smoke
 npm run icons     # redraw icons/ from scripts/make-icons.mjs
 ```
 
@@ -274,10 +292,10 @@ the prompt content, component names from a React fiber, `Esc` back to a normal p
 the frames that stay on annotated elements, `Enter` versus `Shift+Enter`, a modifier
 click opening a client-rendered menu and the annotation of an item inside it (including
 the `reveal` line in the prompt), the dark theme, the toolbar button itself through
-`Extensions.triggerAction`, and the whole MCP loop: the extension connects to a real
-bridge, an `annotate` command reaches Chrome, the page is switched on, `Submit` arrives
-at the bridge with its structured payload, and a page that is not open yet lands in the
-`Agent` tab group.
+`Extensions.triggerAction`, the whole MCP loop (the extension connects to a real bridge,
+an `annotate` command reaches Chrome, the page is switched on, `Submit` arrives at the
+bridge with its structured payload, and a page that is not open yet lands in the `Agent`
+tab group), and the history page listing what was submitted.
 
 ## Not here yet
 

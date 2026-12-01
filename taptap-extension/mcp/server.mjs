@@ -7,6 +7,8 @@
 // The agent side is newline-delimited JSON-RPC, as MCP over stdio is. stdout is the
 // protocol, so every log line goes to stderr.
 
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createBridge } from './bridge.mjs';
 import { makeTools } from './tools.mjs';
 import { BRIDGE_PORT } from '../shared/protocol.js';
@@ -18,11 +20,15 @@ const argOf = (name) => {
 };
 const quiet = argv.includes('--quiet');
 const port = Number(argOf('--port') || process.env.TAPTAP_BRIDGE_PORT || BRIDGE_PORT);
+// Submissions are kept on disk so they survive a restart; --no-history turns it off.
+const historyPath = argv.includes('--no-history')
+  ? null
+  : argOf('--history') || process.env.TAPTAP_HISTORY || join(homedir(), '.taptap', 'submissions.jsonl');
 const log = (message) => {
   if (!quiet) process.stderr.write(`[taptap] ${message}\n`);
 };
 
-const bridge = await createBridge({ port }).catch((err) => {
+const bridge = await createBridge({ port, historyPath }).catch((err) => {
   log(`cannot listen on 127.0.0.1:${port} — ${err.message}`);
   log('another taptap bridge may already be running; pass --port <n> to use a different one');
   process.exit(1);
@@ -31,6 +37,7 @@ const tools = makeTools(bridge);
 const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 
 log(`bridge listening on ${bridge.url}`);
+if (historyPath) log(`submission history: ${historyPath}`);
 log('load taptap in chrome://extensions; it connects by itself within 30 seconds');
 
 const send = (message) => {

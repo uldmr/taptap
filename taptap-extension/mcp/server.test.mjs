@@ -19,7 +19,8 @@ const freePort = () =>
 
 async function startServer() {
   const port = await freePort();
-  const child = spawn(process.execPath, ['mcp/server.mjs', '--port', String(port), '--quiet'], {
+  // --no-history: a test must never read or write the person's own history file.
+  const child = spawn(process.execPath, ['mcp/server.mjs', '--port', String(port), '--quiet', '--no-history'], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const pending = new Map();

@@ -4,6 +4,8 @@
 // One browser, one extension, one bridge. Everything stays in this machine.
 
 import http from 'node:http';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 function json(res, code, body) {
   const text = JSON.stringify(body);
@@ -34,7 +36,7 @@ async function readBody(req) {
 /**
  * @param {{port?: number, host?: string, historyLimit?: number}} options
  */
-export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit = 20 } = {}) {
+export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit = 200, historyPath = null } = {}) {
   const state = {
     version: '',
     lastSeen: 0,
@@ -46,6 +48,39 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     history: [],
     seq: 0,
     polls: 0,
+  };
+
+  // A submission outlives the process: the file is the record an agent or a person
+  // can come back to after the bridge was restarted.
+  let history = [];
+  if (historyPath) {
+    try {
+      const raw = await readFile(historyPath, 'utf8');
+      history = raw
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => {
+          try {
+            return JSON.parse(line);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .slice(-historyLimit);
+    } catch {
+      history = [];
+    }
+  }
+
+  const saveHistory = async () => {
+    if (!historyPath) return;
+    try {
+      await mkdir(dirname(historyPath), { recursive: true });
+      await writeFile(historyPath, history.map((entry) => JSON.stringify(entry)).join('\n') + '\n', 'utf8');
+    } catch {
+      // Losing the file must never lose the submission that is already in memory.
+    }
   };
 
   const waitersForPoll = new Set();
@@ -67,8 +102,10 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
 
   /** True when a tool was waiting and took it right now, false when it was buffered. */
   const addSubmission = (data) => {
-    state.history.push(data);
-    if (state.history.length > historyLimit) state.history.shift();
+    history.push(data);
+    if (history.length > historyLimit) history.shift();
+    state.history = history;
+    saveHistory();
     const waiter = state.waiters.shift();
     if (waiter) {
       clearTimeout(waiter.timer);
@@ -257,7 +294,11 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     },
 
     submissions() {
-      return state.history.slice();
+      return history.slice();
+    },
+
+    historyPath() {
+      return historyPath;
     },
 
     /** Only for tests: pretend the extension said something. */
@@ -265,7 +306,8 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
       addSubmission({ at: Date.now(), count: 1, payload: null, ...data });
     },
 
-    close() {
+    async close() {
+      await saveHistory();
       for (const reply of [...waitersForPoll]) reply();
       for (const entry of state.pending.values()) clearTimeout(entry.timer);
       state.pending.clear();

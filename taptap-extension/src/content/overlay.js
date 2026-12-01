@@ -253,6 +253,7 @@ const ICONS = {
   grip: '<path d="M9 6.5h.01M9 12h.01M9 17.5h.01M15 6.5h.01M15 12h.01M15 17.5h.01"/>',
   mouse: '<path d="M12 3.5a5 5 0 0 1 5 5v7a5 5 0 0 1-10 0v-7a5 5 0 0 1 5-5z"/><path d="M12 8v4"/>',
   document: '<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/><path d="M9.5 12h5M9.5 15.5h5"/>',
+  history: '<circle cx="12" cy="12" r="8.2"/><path d="M12 7.6V12l3.1 2"/>',
 };
 
 function icon(name, size = 16) {
@@ -754,6 +755,8 @@ export class UI {
     const prompt = iconButton({ name: 'document', tip: 'Show the prompt', cls: 'btn-prompt' });
     prompt.disabled = !state.annotations.length;
     prompt.addEventListener('click', () => handlers.onPrompt?.());
+    const history = iconButton({ name: 'history', tip: 'Submission history', cls: 'btn-history' });
+    history.addEventListener('click', () => handlers.onHistory?.());
     const grow = el('div', 'grow');
     const submit = button({
       name: 'send',
@@ -763,7 +766,7 @@ export class UI {
     });
     submit.disabled = !state.annotations.length;
     submit.addEventListener('click', () => handlers.onSubmit?.());
-    foot.append(reset, prompt, grow, submit);
+    foot.append(reset, prompt, history, grow, submit);
 
     hud.append(head, list, foot);
 

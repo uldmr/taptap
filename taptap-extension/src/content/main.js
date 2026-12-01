@@ -390,6 +390,7 @@ function start() {
         },
         onSubmit: submit,
         onPrompt: showPrompt,
+        onHistory: () => chrome.runtime.sendMessage({ type: 'taptap:open-history' }).catch(() => {}),
       },
     );
   }

@@ -2,6 +2,9 @@
 // it, and the submissions coming back.
 
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createBridge } from './bridge.mjs';
 
@@ -163,6 +166,29 @@ test('a command can be sent over plain HTTP, and submissions read back', async (
     assert.match(listed.submissions[0].prompt, /hello from the page/);
   } finally {
     await bridge.close();
+  }
+});
+
+test('submissions are kept on disk and come back after a restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'taptap-history-'));
+  const file = join(dir, 'submissions.jsonl');
+  try {
+    const first = await createBridge({ historyPath: file });
+    await submit(first, '**Request:** first change');
+    await submit(first, '**Request:** second change');
+    await first.close();
+
+    const onDisk = (await readFile(file, 'utf8')).trim().split('\n');
+    assert.equal(onDisk.length, 2);
+
+    const again = await createBridge({ historyPath: file });
+    const list = again.submissions();
+    assert.equal(list.length, 2);
+    assert.match(list[0].prompt, /first change/);
+    assert.match(list[1].prompt, /second change/);
+    await again.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

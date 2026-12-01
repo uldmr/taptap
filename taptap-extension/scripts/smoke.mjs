@@ -672,6 +672,42 @@ await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code:
 await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);
 await sleep(300);
 
+// 15. the submissions are kept in the extension, and the history page shows them
+const kept = await evalSw(`chrome.storage.local.get('taptap:submissions').then((v) => (v['taptap:submissions'] || []).length)`);
+check('the submission is kept in the extension', kept >= 2, String(kept));
+
+await evalSw(`chrome.tabs.create({ url: chrome.runtime.getURL('history.html') }).then((t) => t.id)`);
+const historyTarget = await waitFor(async () => {
+  const { targetInfos } = await cdp.send('Target.getTargets');
+  return targetInfos.find((t) => t.type === 'page' && t.url.includes('history.html')) || null;
+}, 8000);
+check('the history page opens', !!historyTarget);
+
+if (historyTarget) {
+  const hs = (await cdp.send('Target.attachToTarget', { targetId: historyTarget.targetId, flatten: true })).sessionId;
+  await cdp.send('Runtime.enable', {}, hs);
+  // The page reads storage asynchronously: wait for the count to leave zero.
+  const bodyText = await waitFor(async () => {
+    const res = await cdp.send(
+      'Runtime.evaluate',
+      {
+        expression: `(() => {
+          const count = document.getElementById('count');
+          return count && count.textContent !== '0' ? document.body.innerText : '';
+        })()`,
+        returnByValue: true,
+      },
+      hs,
+    );
+    return res.result.value || null;
+  }, 8000);
+  check('the history page lists the request', /Round the price up/.test(bodyText || ''), (bodyText || '').slice(0, 70));
+  check('the history page counts the annotations', /1 annotation/.test(bodyText || ''));
+  const shotData = await cdp.send('Page.captureScreenshot', { format: 'png' }, hs);
+  writeFileSync(join(shots, '07-history.png'), Buffer.from(shotData.data, 'base64'));
+  await cdp.send('Target.closeTarget', { targetId: historyTarget.targetId }).catch(() => {});
+}
+
 const made = await bridge.command('annotate', { url: `${origin}/checkout` }, 25000).catch((err) => ({ error: err.message }));
 check('a page that is not open gets a new tab', !made.error && made.tabId > 0, JSON.stringify(made));
 const groups = await evalSw(`chrome.tabGroups.query({}).then((all) => all.map((g) => g.title))`);

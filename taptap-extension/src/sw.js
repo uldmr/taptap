@@ -7,6 +7,8 @@ import { CMD } from '../shared/protocol.js';
 
 const ACTIVE_KEY = 'taptap:active-tabs'; // chrome.storage.session: { [tabId]: true }
 const GROUP_KEY = 'taptap:agent-group';
+const HISTORY_KEY = 'taptap:submissions'; // chrome.storage.local: the last submissions
+const HISTORY_LIMIT = 200;
 const BRAND = '#38BDF8';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,6 +72,18 @@ async function activeTabs() {
     out.push({ tabId: tab.id, url: tab.url || '', title: tab.title || '', active: !!tab.active });
   }
   return out;
+}
+
+/** Keep what was submitted, so the history page and a restart do not lose it. */
+async function appendSubmission(record) {
+  try {
+    const got = await chrome.storage.local.get(HISTORY_KEY);
+    const list = Array.isArray(got[HISTORY_KEY]) ? got[HISTORY_KEY] : [];
+    list.push(record);
+    await chrome.storage.local.set({ [HISTORY_KEY]: list.slice(-HISTORY_LIMIT) });
+  } catch {
+    // A full disk must not stop the submission from reaching the agent.
+  }
 }
 
 async function announce() {
@@ -277,11 +291,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     setActive(tabId, true).then(() => reply({ ok: true }));
     return true;
   }
+  if (msg?.type === 'taptap:open-history') {
+    chrome.tabs
+      .create({ url: chrome.runtime.getURL('history.html') })
+      .then(() => reply({ ok: true }))
+      .catch(() => reply({ ok: false }));
+    return true;
+  }
   if (msg?.type === 'taptap:submitted') {
     // The person pressed Submit: this is the hand-off an agent is waiting for, and
     // the page gets the honest outcome — taken, buffered, kept, or no bridge at all.
     const tab = sender.tab || {};
-    deliver({
+    const record = {
       tabId,
       url: tab.url || msg.url || '',
       title: tab.title || msg.title || '',
@@ -289,8 +310,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       payload: msg.payload || null,
       count: msg.count || 0,
       at: Date.now(),
-    })
-      .then((result) => reply(result))
+    };
+    Promise.all([deliver(record), appendSubmission(record)])
+      .then(([result]) => reply(result))
       .catch(() => reply({ ok: false, queued: false }));
     return true;
   }
