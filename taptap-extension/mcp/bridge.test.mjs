@@ -129,6 +129,27 @@ test('an empty or missing prompt is not a submission', async () => {
   }
 });
 
+test('a command can be sent over plain HTTP, and submissions read back', async () => {
+  const bridge = await createBridge();
+  try {
+    await post(bridge, '/hello', { ext: 'taptap', version: '0.1.0' });
+
+    const command = post(bridge, '/command', { type: 'annotate', url: 'https://example.com/x' });
+    const [sent] = (await (await fetch(`${bridge.url}/poll?wait=2000`)).json()).commands;
+    assert.equal(sent.type, 'annotate');
+    assert.equal(sent.url, 'https://example.com/x');
+    await post(bridge, '/result', { id: sent.id, ok: true, data: { tabId: 3, url: 'https://example.com/x' } });
+    assert.equal((await command).data.tabId, 3);
+
+    await submit(bridge, '**Request:** hello from the page');
+    const listed = await (await fetch(`${bridge.url}/submissions`)).json();
+    assert.equal(listed.submissions.length, 1);
+    assert.match(listed.submissions[0].prompt, /hello from the page/);
+  } finally {
+    await bridge.close();
+  }
+});
+
 test('the poll answers at once when there is nothing to wait for', async () => {
   const bridge = await createBridge();
   try {

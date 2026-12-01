@@ -77,6 +77,35 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     }
   };
 
+  const bridge = {
+    url: '',
+    port: 0,
+    connected: () => false,
+    command: () => Promise.reject(new Error('not started')),
+  };
+  bridge.command = async (type, params = {}, timeoutMs = 35000) => {
+    if (!state.lastSeen) {
+      await Promise.race([contact, new Promise((r) => setTimeout(r, Math.min(4000, timeoutMs)))]);
+      if (!state.lastSeen) {
+        throw new Error(`the taptap extension has not connected to ${bridge.url} — open Chrome with taptap loaded`);
+      }
+    }
+    const id = `c${++state.seq}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        state.pending.delete(id);
+        reject(
+          new Error(
+            `the taptap extension did not answer "${type}" in ${Math.round(timeoutMs / 1000)}s — is Chrome open with taptap enabled?`,
+          ),
+        );
+      }, timeoutMs);
+      state.pending.set(id, { resolve, reject, timer });
+      state.queue.push({ id, type, ...params });
+      flushPolls();
+    });
+  };
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${host}`);
     const route = `${req.method} ${url.pathname}`;
@@ -101,6 +130,22 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
         queued: state.queue.length,
         undelivered: state.undelivered.length,
       });
+    }
+
+    if (route === 'GET /submissions') {
+      // Local debugging: what the extension has handed over, newest last.
+      return json(res, 200, { submissions: state.history });
+    }
+
+    if (route === 'POST /command') {
+      const body = await readBody(req);
+      const { type, params, ...rest } = body;
+      try {
+        const data = await bridge.command(String(type || ''), params || rest, 20000);
+        return json(res, 200, { ok: true, data });
+      } catch (err) {
+        return json(res, 200, { ok: false, error: String(err?.message || err) });
+      }
     }
 
     if (route === 'GET /poll') {
@@ -168,13 +213,21 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
 
+  bridge.url = `http://${host}:${actualPort}`;
+  bridge.port = actualPort;
+  bridge.connected = () => Date.now() - state.lastSeen < 60000;
+
   return {
-    url: `http://${host}:${actualPort}`,
-    port: actualPort,
+    get url() {
+      return bridge.url;
+    },
+    get port() {
+      return bridge.port;
+    },
 
     /** True when the extension has spoken to the bridge in the last minute. */
     connected() {
-      return Date.now() - state.lastSeen < 60000;
+      return bridge.connected();
     },
 
     version() {
@@ -182,31 +235,8 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     },
 
     /** Send one command to the extension and wait for its answer. */
-    async command(type, params = {}, timeoutMs = 35000) {
-      // The extension retries on a 30s alarm, so a bridge that has never heard from
-      // it gets a few seconds of grace and then an answer instead of a 35s hang.
-      if (!state.lastSeen) {
-        await Promise.race([contact, new Promise((r) => setTimeout(r, Math.min(4000, timeoutMs)))]);
-        if (!state.lastSeen) {
-          throw new Error(
-            `the taptap extension has not connected to ${this.url} — open Chrome with taptap loaded`,
-          );
-        }
-      }
-      const id = `c${++state.seq}`;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          state.pending.delete(id);
-          reject(
-            new Error(
-              `the taptap extension did not answer "${type}" in ${Math.round(timeoutMs / 1000)}s — is Chrome open with taptap enabled?`,
-            ),
-          );
-        }, timeoutMs);
-        state.pending.set(id, { resolve, reject, timer });
-        state.queue.push({ id, type, ...params });
-        flushPolls();
-      });
+    command(type, params = {}, timeoutMs = 35000) {
+      return bridge.command(type, params, timeoutMs);
     },
 
     /** Resolve with the next Submit, or with one that already arrived. */

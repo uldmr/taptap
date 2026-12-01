@@ -30,6 +30,7 @@ const CSS = `
   --tt-accent-soft: rgba(2,132,199,.10);
   --tt-accent-ink: #FFFFFF;
   --tt-danger: #D92D20;
+  --tt-ok: #067647;
   --tt-shadow: 0 22px 60px rgba(15,23,42,.18), 0 2px 8px rgba(15,23,42,.08);
   --tt-go: linear-gradient(180deg, #00F53D, #00C22E);
   --tt-go-hover: linear-gradient(180deg, #19FF53, #00D634);
@@ -50,6 +51,7 @@ const CSS = `
     --tt-accent-soft: rgba(56,189,248,.14);
     --tt-accent-ink: #04222E;
     --tt-danger: #F97066;
+    --tt-ok: #4ADE80;
     --tt-shadow: 0 22px 60px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.35);
   }
 }
@@ -224,6 +226,10 @@ kbd.vk { font-size: 9.5px; padding: 2px 4px; border-radius: 4px; border: 1px sol
 .modal textarea:focus { outline: none; border-color: var(--tt-accent); }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 0 12px 12px; }
 .modal-foot .hint { flex: 1; }
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--tt-mut); }
+.status.ok { color: var(--tt-ok); }
+.status.off { color: var(--tt-mut); }
+.status.pending { color: var(--tt-mut); opacity: .8; }
 
 /* ---------- toast --------------------------------------------------------- */
 .toast { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); background: var(--tt-bg);
@@ -842,7 +848,10 @@ export class UI {
     area.setAttribute('aria-label', 'The prompt');
 
     const foot = el('div', 'modal-foot');
-    const hint = el('div', 'hint', 'The prompt is copied to the clipboard.');
+    const hint = el('div', 'hint');
+    const status = el('div', 'status pending');
+    status.append(el('span', '', 'Sending to the agent…'));
+    hint.append(status);
     const closeBtn = button({ label: 'Close', variant: 'btn-ghost' });
     const copyBtn = button({
       name: 'copy',
@@ -861,7 +870,8 @@ export class UI {
       } else {
         area.focus();
         area.select();
-        hint.textContent = `Press ${shortcut(this.keys, 'C')} to copy the selected text.`;
+        status.className = 'status off';
+        status.textContent = `Press ${shortcut(this.keys, 'C')} to copy the selected text.`;
       }
     });
     closeBtn.addEventListener('click', () => onClose?.());
@@ -877,6 +887,20 @@ export class UI {
     area.focus();
     area.setSelectionRange(0, 0);
     area.scrollTop = 0;
+  }
+
+  /**
+   * Did the submission reach an agent? The modal opens while the answer is still
+   * in flight, so it can say "sending", then either "sent" or "copy it".
+   */
+  setDelivery(delivered) {
+    const status = this.modalEl?.querySelector('.status');
+    if (!status) return;
+    status.className = `status ${delivered ? 'ok' : 'off'}`;
+    status.replaceChildren(
+      icon(delivered ? 'check' : 'copy', 13),
+      el('span', '', delivered ? 'Sent to the agent' : 'No agent attached — copy it into a session'),
+    );
   }
 
   hidePrompt() {

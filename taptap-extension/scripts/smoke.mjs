@@ -130,7 +130,8 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const pageUrl = `${origin}/checkout`;
 
-const port = 9300 + Math.floor(Math.random() * 400);
+// Away from 9370: the taptap bridge may be listening there on this machine.
+const port = 9800 + Math.floor(Math.random() * 180);
 const chrome = spawn(
   CHROME,
   [
@@ -160,13 +161,15 @@ const cleanup = () => {
 process.on('exit', cleanup);
 
 async function browserWs() {
-  for (let i = 0; i < 60; i++) {
+  // A cold Chrome for Testing can take ten seconds to open the port on a busy
+  // machine, so this waits far longer than a warm one needs.
+  for (let i = 0; i < 240; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/version`);
       const info = await res.json();
       if (info.webSocketDebuggerUrl) return info.webSocketDebuggerUrl;
     } catch {}
-    await sleep(150);
+    await sleep(200);
   }
   throw new Error('Chrome did not open a debugging port');
 }
@@ -342,6 +345,16 @@ const shot = async (name) => {
 await cdp.send('Page.navigate', { url: pageUrl }, page);
 await sleep(600);
 
+// This machine may have a real bridge listening on the default port. Keep this
+// test's extension away from it: its own bridge starts in the last section.
+const isolated = await evalSw(`(async () => {
+  await chrome.storage.local.set({ 'taptap:bridge': { enabled: false } });
+  await globalThis.__taptapBridge.start();
+  return 'isolated';
+})()`);
+check('the test runs without a live bridge', isolated === 'isolated');
+await sleep(500);
+
 // 1. dormant: no overlay before activation
 check('dormant page has no overlay', (await find('frame')) === null);
 
@@ -444,6 +457,11 @@ check('prompt keeps the test id in the attributes', promptText.includes('home-se
 check('prompt has both requests', promptText.includes('Make the placeholder shorter') && promptText.includes('Find stays'));
 check('prompt names the page', promptText.includes('Checkout — Taptap fixture'));
 check('prompt says how many annotations', promptText.includes('- annotations: 2'));
+const deliveryText = await waitFor(async () => {
+  const node = await find('status');
+  return node ? prop(node, 'function(){ return this.textContent }') : null;
+}, 5000);
+check('the prompt says no agent is attached', /No agent attached/.test(deliveryText || ''), deliveryText || 'none');
 await shot('03-prompt');
 
 // 9. an annotated element keeps its outline, and the number is a badge on it
@@ -620,6 +638,11 @@ const submission = bridge.nextSubmission(12000);
 await clickByClass('btn-submit');
 const received = await submission.catch((err) => ({ error: err.message }));
 check('Submit reaches the bridge', !received.error && received.prompt.includes('Round the price up'), received.error || '');
+const sentText = await waitFor(async () => {
+  const node = await find('status');
+  return node ? prop(node, 'function(){ return this.textContent }') : null;
+}, 5000);
+check('the prompt says it went to the agent', /Sent to the agent/.test(sentText || ''), sentText || 'none');
 check('the submission carries the page url', !received.error && received.url === currentUrl);
 check('the submission carries structured annotations', !received.error && received.payload?.annotations?.length >= 1);
 await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);

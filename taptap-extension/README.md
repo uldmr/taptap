@@ -192,6 +192,9 @@ The loop an agent follows:
 
 Notes:
 
+- `Submit` always puts the prompt on the clipboard *and* sends it. The modal says which
+  happened: **Sent to the agent** when the bridge took it, **No agent attached — copy it
+  into a session** when nothing is listening.
 - The extension finds a bridge that appears later within 30 seconds; the wait is 30s worst
   case, not a reload.
 - Port `9370` by default. To use another one, either pass `--port <n>` to the server and
@@ -200,6 +203,14 @@ Notes:
   // service worker console of taptap
   chrome.storage.local.set({ 'taptap:bridge': { enabled: true, port: 9371 } })
   chrome.storage.local.set({ 'taptap:bridge': { enabled: false } }) // opt out
+  ```
+- The bridge is also usable without an MCP client, which is how it is tested:
+  ```bash
+  curl -s 127.0.0.1:9370/health                     # connected? polls? queued?
+  curl -s 127.0.0.1:9370/submissions                # what the person has submitted
+  curl -s -X POST 127.0.0.1:9370/command \
+       -H 'content-type: application/json' \
+       -d '{"type":"annotate","url":"https://example.com"}'
   ```
 - There is no authentication: any local process can talk to the bridge and ask for
   annotation mode. It can never read a page, and nothing leaves the machine except what

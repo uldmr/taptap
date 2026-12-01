@@ -415,18 +415,9 @@ function start() {
     }
     const page = pageMeta();
     const text = buildPrompt({ page, annotations: items });
-    // Hand the same thing to the service worker: if a local bridge is running, this
-    // is what reaches the agent that asked for the page.
-    chrome.runtime
-      .sendMessage({
-        type: 'taptap:submitted',
-        prompt: text,
-        payload: buildPayload({ page, annotations: items }),
-        count: items.length,
-        url: location.href,
-        title: document.title,
-      })
-      .catch(() => {});
+    // Submit is also the clipboard action: the prompt is on the clipboard before the
+    // agent has answered, so the copy path never depends on the bridge.
+    navigator.clipboard?.writeText(text).catch(() => {});
     ui.showPrompt({
       text,
       count: items.length,
@@ -440,6 +431,19 @@ function start() {
       },
       onClose: () => ui.hidePrompt(),
     });
+    // Hand the same thing to the service worker: if a local bridge is running, this
+    // is what reaches the agent that asked for the page, and the modal says so.
+    chrome.runtime
+      .sendMessage({
+        type: 'taptap:submitted',
+        prompt: text,
+        payload: buildPayload({ page, annotations: items }),
+        count: items.length,
+        url: location.href,
+        title: document.title,
+      })
+      .then((res) => ui.setDelivery(!!res?.ok))
+      .catch(() => ui.setDelivery(false));
   }
 
   // --- loop ----------------------------------------------------------------
