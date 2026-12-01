@@ -65,6 +65,7 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     for (const reply of [...waitersForPoll]) reply();
   };
 
+  /** True when a tool was waiting and took it right now, false when it was buffered. */
   const addSubmission = (data) => {
     state.history.push(data);
     if (state.history.length > historyLimit) state.history.shift();
@@ -72,9 +73,10 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     if (waiter) {
       clearTimeout(waiter.timer);
       waiter.resolve(data);
-    } else {
-      state.undelivered.push(data);
+      return true;
     }
+    state.undelivered.push(data);
+    return false;
   };
 
   const bridge = {
@@ -189,8 +191,9 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
     if (route === 'POST /events') {
       const body = await readBody(req);
       touch();
+      let taken = false;
       if (body.type === 'submitted' && typeof body.prompt === 'string' && body.prompt.trim()) {
-        addSubmission({
+        taken = addSubmission({
           url: String(body.url || ''),
           title: String(body.title || ''),
           prompt: body.prompt,
@@ -199,7 +202,8 @@ export async function createBridge({ port = 0, host = '127.0.0.1', historyLimit 
           at: Number(body.at) || Date.now(),
         });
       }
-      return json(res, 200, { ok: true });
+      // `taken` tells the extension whether an agent was waiting right now.
+      return json(res, 200, { ok: true, taken });
     }
 
     return json(res, 404, { ok: false, reason: 'no such route' });

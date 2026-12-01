@@ -444,11 +444,11 @@ function start() {
         title: document.title,
       })
       .then((res) => {
-        ui.toast(
-          res?.ok
-            ? `Sent to the agent · ${items.length} annotation${items.length === 1 ? '' : 's'}`
-            : 'Copied — no agent attached',
-        );
+        const many = `${items.length} annotation${items.length === 1 ? '' : 's'}`;
+        if (res?.taken) ui.toast(`Delivered to the agent · ${many}`);
+        else if (res?.ok) ui.toast(`Sent — the agent will pick it up · ${many}`);
+        else if (res?.queued) ui.toast('Saved — it will send when the bridge is back');
+        else ui.toast('Copied — no agent attached');
       })
       .catch(() => ui.toast('Copied — no agent attached'));
   }

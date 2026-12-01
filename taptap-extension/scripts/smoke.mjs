@@ -292,6 +292,20 @@ async function prop(node, expression) {
   return res.result.value;
 }
 
+/** Text of the first element with this class, re-resolved if the node was replaced. */
+async function textOfClass(cls, tries = 4) {
+  for (let i = 0; i < tries; i++) {
+    const node = await find(cls);
+    if (!node) return null;
+    try {
+      return await prop(node, 'function(){ return this.textContent }');
+    } catch {
+      await sleep(120);
+    }
+  }
+  return null;
+}
+
 /** Panels are rebuilt on every render, so a node id found a moment ago may be gone. */
 async function clickByClass(cls, tries = 5) {
   for (let i = 0; i < tries; i++) {
@@ -450,10 +464,7 @@ check('hud has a submit button', !!submit);
 await clickByClass('btn-submit');
 await sleep(500);
 check('submit does not open a panel', (await waitFor(() => find('modal'), 1200)) === null);
-const toastText = await waitFor(async () => {
-  const node = await find('toast');
-  return node ? prop(node, 'function(){ return this.textContent }') : null;
-}, 4000);
+const toastText = await waitFor(() => textOfClass('toast'), 4000);
 check('submit says where the prompt went', /no agent attached/i.test(toastText || ''), toastText || 'none');
 
 check('the hud has a prompt button', (await find('btn-prompt')) !== null);
@@ -645,11 +656,16 @@ const received = await submission.catch((err) => ({ error: err.message }));
 check('Submit reaches the bridge', !received.error && received.prompt.includes('Round the price up'), received.error || '');
 await sleep(500);
 check('a delivered Submit opens nothing', (await find('modal')) === null);
-const sentToast = await waitFor(async () => {
-  const node = await find('toast');
-  return node ? prop(node, 'function(){ return this.textContent }') : null;
-}, 4000);
-check('the toast says it went to the agent', /Sent to the agent/.test(sentToast || ''), sentToast || 'none');
+const sentToast = await waitFor(() => textOfClass('toast'), 4000);
+check('the toast says the agent took it', /Delivered to the agent/.test(sentToast || ''), sentToast || 'none');
+
+// A second Submit with nobody waiting is still the bridge's, and says so.
+await clickByClass('btn-submit');
+const queuedToast = await waitFor(async () => {
+  const text = await textOfClass('toast');
+  return text && /pick it up/.test(text) ? text : null;
+}, 6000);
+check('a Submit nobody waits for says it was sent', /will pick it up/.test(queuedToast || ''), queuedToast || 'none');
 check('the submission carries the page url', !received.error && received.url === currentUrl);
 check('the submission carries structured annotations', !received.error && received.payload?.annotations?.length >= 1);
 await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);

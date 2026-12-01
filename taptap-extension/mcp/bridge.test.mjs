@@ -118,6 +118,22 @@ test('a submit that arrives later wakes a waiter', async () => {
   }
 });
 
+test('the bridge says whether an agent took the submission', async () => {
+  const bridge = await createBridge();
+  try {
+    // Order matters: a buffered submission would satisfy the next wait.
+    const waiting = bridge.nextSubmission(3000);
+    const taken = await submit(bridge, 'an agent is waiting');
+    assert.equal(taken.taken, true);
+    assert.match((await waiting).prompt, /an agent is waiting/);
+
+    const buffered = await submit(bridge, 'nobody is waiting');
+    assert.equal(buffered.taken, false);
+  } finally {
+    await bridge.close();
+  }
+});
+
 test('an empty or missing prompt is not a submission', async () => {
   const bridge = await createBridge();
   try {

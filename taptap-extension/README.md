@@ -194,10 +194,16 @@ The loop an agent follows:
 
 Notes:
 
-- `Submit` sends the prompt to the agent and puts it on the clipboard; the toast says
-  which happened — *Sent to the agent* or *Copied — no agent attached*. The panel with
-  the prompt is not opened for you: the document button in the HUD opens it whenever you
-  want to read or copy it.
+- `Submit` sends the prompt to the agent and puts it on the clipboard. The toast says
+  which of four things happened, because the extension actually knows:
+  | Toast | Meaning |
+  |---|---|
+  | *Delivered to the agent · N annotations* | a tool was waiting and took it |
+  | *Sent — the agent will pick it up* | the bridge has it; the next `annotations_wait` or `annotations_list` gets it |
+  | *Saved — it will send when the bridge is back* | the bridge was attached earlier and missed it: the submission is kept in session storage and sent on reconnect |
+  | *Copied — no agent attached* | no bridge has been seen this session |
+  The panel with the prompt is not opened for you: the document button in the HUD opens it
+  whenever you want to read or copy it.
 - The extension finds a bridge that appears later within 30 seconds; the wait is 30s worst
   case, not a reload.
 - Port `9370` by default. To use another one, either pass `--port <n>` to the server and

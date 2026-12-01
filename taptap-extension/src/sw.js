@@ -1,9 +1,9 @@
 // Service worker: owns the per-tab "annotation mode is on" flag, the toolbar action,
 // and the local bridge an MCP server talks to.
 
-import { announceState, bridgeConnected, emit, hello, startBridge } from './bridge.js';
+import { announceState, bridgeConnected, deliver, hello, startBridge } from './bridge.js';
 import { installProbe } from './content/stack.js';
-import { CMD, EVENT } from '../shared/protocol.js';
+import { CMD } from '../shared/protocol.js';
 
 const ACTIVE_KEY = 'taptap:active-tabs'; // chrome.storage.session: { [tabId]: true }
 const GROUP_KEY = 'taptap:agent-group';
@@ -278,9 +278,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg?.type === 'taptap:submitted') {
-    // The person pressed Submit: this is the hand-off an agent is waiting for.
+    // The person pressed Submit: this is the hand-off an agent is waiting for, and
+    // the page gets the honest outcome — taken, buffered, kept, or no bridge at all.
     const tab = sender.tab || {};
-    emit(EVENT.submitted, {
+    deliver({
       tabId,
       url: tab.url || msg.url || '',
       title: tab.title || msg.title || '',
@@ -288,7 +289,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       payload: msg.payload || null,
       count: msg.count || 0,
       at: Date.now(),
-    }).then((ok) => reply({ ok }));
+    })
+      .then((result) => reply(result))
+      .catch(() => reply({ ok: false, queued: false }));
     return true;
   }
 });
