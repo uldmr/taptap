@@ -444,12 +444,22 @@ check('mode survives reload', (await find('frame')) !== null);
 check('annotations survive reload', afterReload === '2', afterReload || 'no count');
 check('markers re-anchor after reload', (await findAll('marker')).length === 2);
 
-// 8. submit builds one prompt from the page and the annotations
+// 8. Submit sends; the prompt is read on demand from the HUD, not thrown at you
 const submit = await find('btn-submit');
 check('hud has a submit button', !!submit);
 await clickByClass('btn-submit');
+await sleep(500);
+check('submit does not open a panel', (await waitFor(() => find('modal'), 1200)) === null);
+const toastText = await waitFor(async () => {
+  const node = await find('toast');
+  return node ? prop(node, 'function(){ return this.textContent }') : null;
+}, 4000);
+check('submit says where the prompt went', /no agent attached/i.test(toastText || ''), toastText || 'none');
+
+check('the hud has a prompt button', (await find('btn-prompt')) !== null);
+await clickByClass('btn-prompt');
 const modal = await waitFor(() => find('modal'));
-check('submit opens the prompt panel', !!modal);
+check('the prompt button opens the prompt panel', !!modal);
 const promptText = modal ? await prop(await find('modal-box'), 'function(){ return this.querySelector("textarea").value }') : '';
 check('prompt has the page url', promptText.includes(pageUrl), '');
 check('prompt has the id selector', promptText.includes('`#q`'));
@@ -457,11 +467,6 @@ check('prompt keeps the test id in the attributes', promptText.includes('home-se
 check('prompt has both requests', promptText.includes('Make the placeholder shorter') && promptText.includes('Find stays'));
 check('prompt names the page', promptText.includes('Checkout â€” Taptap fixture'));
 check('prompt says how many annotations', promptText.includes('- annotations: 2'));
-const deliveryText = await waitFor(async () => {
-  const node = await find('status');
-  return node ? prop(node, 'function(){ return this.textContent }') : null;
-}, 5000);
-check('the prompt says no agent is attached', /No agent attached/.test(deliveryText || ''), deliveryText || 'none');
 await shot('03-prompt');
 
 // 9. an annotated element keeps its outline, and the number is a badge on it
@@ -524,7 +529,7 @@ await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: '
 await sleep(250);
 
 // 12. the prompt tells an agent how to reach an element behind a disclosure
-await clickByClass('btn-submit');
+await clickByClass('btn-prompt');
 const modal2 = await waitFor(() => find('modal-box'));
 const promptText2 = modal2 ? await prop(modal2, 'function(){ return this.querySelector("textarea").value }') : '';
 check('the prompt counts three', promptText2.includes('- annotations: 3'));
@@ -549,7 +554,7 @@ check('card reads the React component name', reactCardHtml.includes('PriceCard â
 await cdp.send('Input.insertText', { text: 'Round the price up and keep the currency symbol.' }, page);
 await clickNode(await find('btn-primary'));
 await sleep(300);
-await clickNode(await find('btn-submit'));
+await clickByClass('btn-prompt');
 const reactPrompt = await waitFor(async () => {
   const box = await find('modal-box');
   return box ? prop(box, 'function(){ return this.querySelector("textarea").value }') : null;
@@ -638,11 +643,13 @@ const submission = bridge.nextSubmission(12000);
 await clickByClass('btn-submit');
 const received = await submission.catch((err) => ({ error: err.message }));
 check('Submit reaches the bridge', !received.error && received.prompt.includes('Round the price up'), received.error || '');
-const sentText = await waitFor(async () => {
-  const node = await find('status');
+await sleep(500);
+check('a delivered Submit opens nothing', (await find('modal')) === null);
+const sentToast = await waitFor(async () => {
+  const node = await find('toast');
   return node ? prop(node, 'function(){ return this.textContent }') : null;
-}, 5000);
-check('the prompt says it went to the agent', /Sent to the agent/.test(sentText || ''), sentText || 'none');
+}, 4000);
+check('the toast says it went to the agent', /Sent to the agent/.test(sentToast || ''), sentToast || 'none');
 check('the submission carries the page url', !received.error && received.url === currentUrl);
 check('the submission carries structured annotations', !received.error && received.payload?.annotations?.length >= 1);
 await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page);

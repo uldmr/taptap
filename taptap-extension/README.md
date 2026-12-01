@@ -25,10 +25,12 @@ tap element → card with its attributes → your request → HUD → Submit →
 - **Many annotations per page**. An annotated element keeps its outline, with the number
   as a badge stuck in the corner of it; edit or delete any of them.
 - A **draggable HUD** with the list, `Reset` (two clicks) and `Submit`.
-- **Submit** builds one Markdown prompt — page, stack, selector, attributes, classes,
-  component chain, parent, text, HTML, and your request per element — and copies it to
-  the clipboard. With the local MCP bridge running it also reaches the agent that asked
-  for the page, without a copy and paste.
+- **Submit** sends the prompt: to the agent when a local MCP bridge is attached, and to
+  the clipboard either way. Nothing pops up over the page — a toast says where it went.
+- **The prompt itself is behind a button** in the HUD (the document icon), available
+  whenever the page has at least one annotation: open it, read it, copy it. It is built
+  from the page as it is at that moment: page, stack, selector, attributes, classes,
+  component chain, parent, text, HTML, and your request per element.
 - **Persistence**: annotations live in `chrome.storage.local`, keyed by origin + path,
   and come back after a reload or an SPA navigation. The mode itself survives a reload
   of the tab and is dropped when the browser closes.
@@ -192,9 +194,10 @@ The loop an agent follows:
 
 Notes:
 
-- `Submit` always puts the prompt on the clipboard *and* sends it. The modal says which
-  happened: **Sent to the agent** when the bridge took it, **No agent attached — copy it
-  into a session** when nothing is listening.
+- `Submit` sends the prompt to the agent and puts it on the clipboard; the toast says
+  which happened — *Sent to the agent* or *Copied — no agent attached*. The panel with
+  the prompt is not opened for you: the document button in the HUD opens it whenever you
+  want to read or copy it.
 - The extension finds a bridge that appears later within 30 seconds; the wait is 30s worst
   case, not a reload.
 - Port `9370` by default. To use another one, either pass `--port <n>` to the server and

@@ -226,10 +226,7 @@ kbd.vk { font-size: 9.5px; padding: 2px 4px; border-radius: 4px; border: 1px sol
 .modal textarea:focus { outline: none; border-color: var(--tt-accent); }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 0 12px 12px; }
 .modal-foot .hint { flex: 1; }
-.status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--tt-mut); }
-.status.ok { color: var(--tt-ok); }
-.status.off { color: var(--tt-mut); }
-.status.pending { color: var(--tt-mut); opacity: .8; }
+
 
 /* ---------- toast --------------------------------------------------------- */
 .toast { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); background: var(--tt-bg);
@@ -255,6 +252,7 @@ const ICONS = {
   pencil: '<path d="M4 20h4L19.5 8.5l-4-4L4 16v4z"/><path d="M14.5 5.5l4 4"/>',
   grip: '<path d="M9 6.5h.01M9 12h.01M9 17.5h.01M15 6.5h.01M15 12h.01M15 17.5h.01"/>',
   mouse: '<path d="M12 3.5a5 5 0 0 1 5 5v7a5 5 0 0 1-10 0v-7a5 5 0 0 1 5-5z"/><path d="M12 8v4"/>',
+  document: '<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/><path d="M9.5 12h5M9.5 15.5h5"/>',
 };
 
 function icon(name, size = 16) {
@@ -303,9 +301,8 @@ function button({ name, label, tip, variant = '', size = 16, cls = '' }) {
   return node;
 }
 
-function iconButton({ name, tip, variant = '' }) {
-  const node = button({ name, tip, variant: `btn-icon ${variant}`.trim(), size: 17 });
-  return node;
+function iconButton({ name, tip, variant = '', cls = '' }) {
+  return button({ name, tip, variant: `btn-icon ${variant}`.trim(), size: 17, cls });
 }
 
 /**
@@ -754,6 +751,9 @@ export class UI {
     if (!state.confirmReset) reset.setAttribute('aria-label', 'Reset');
     reset.disabled = !state.annotations.length;
     reset.addEventListener('click', () => handlers.onReset?.());
+    const prompt = iconButton({ name: 'document', tip: 'Show the prompt', cls: 'btn-prompt' });
+    prompt.disabled = !state.annotations.length;
+    prompt.addEventListener('click', () => handlers.onPrompt?.());
     const grow = el('div', 'grow');
     const submit = button({
       name: 'send',
@@ -763,7 +763,7 @@ export class UI {
     });
     submit.disabled = !state.annotations.length;
     submit.addEventListener('click', () => handlers.onSubmit?.());
-    foot.append(reset, grow, submit);
+    foot.append(reset, prompt, grow, submit);
 
     hud.append(head, list, foot);
 
@@ -848,10 +848,7 @@ export class UI {
     area.setAttribute('aria-label', 'The prompt');
 
     const foot = el('div', 'modal-foot');
-    const hint = el('div', 'hint');
-    const status = el('div', 'status pending');
-    status.append(el('span', '', 'Sending to the agent…'));
-    hint.append(status);
+    const hint = el('div', 'hint', 'Copy puts the prompt on the clipboard.');
     const closeBtn = button({ label: 'Close', variant: 'btn-ghost' });
     const copyBtn = button({
       name: 'copy',
@@ -870,8 +867,7 @@ export class UI {
       } else {
         area.focus();
         area.select();
-        status.className = 'status off';
-        status.textContent = `Press ${shortcut(this.keys, 'C')} to copy the selected text.`;
+        hint.textContent = `Press ${shortcut(this.keys, 'C')} to copy the selected text.`;
       }
     });
     closeBtn.addEventListener('click', () => onClose?.());
@@ -887,20 +883,6 @@ export class UI {
     area.focus();
     area.setSelectionRange(0, 0);
     area.scrollTop = 0;
-  }
-
-  /**
-   * Did the submission reach an agent? The modal opens while the answer is still
-   * in flight, so it can say "sending", then either "sent" or "copy it".
-   */
-  setDelivery(delivered) {
-    const status = this.modalEl?.querySelector('.status');
-    if (!status) return;
-    status.className = `status ${delivered ? 'ok' : 'off'}`;
-    status.replaceChildren(
-      icon(delivered ? 'check' : 'copy', 13),
-      el('span', '', delivered ? 'Sent to the agent' : 'No agent attached — copy it into a session'),
-    );
   }
 
   hidePrompt() {

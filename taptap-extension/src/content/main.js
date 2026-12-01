@@ -389,6 +389,7 @@ function start() {
           render();
         },
         onSubmit: submit,
+        onPrompt: showPrompt,
       },
     );
   }
@@ -405,22 +406,62 @@ function start() {
     };
   }
 
-  function submit() {
-    const items = annotations
+  /** The annotations that carry a request, with their current connection state. */
+  function readyAnnotations() {
+    return annotations
       .filter((a) => a.prompt?.trim())
       .map((a) => ({ ...a, missing: !a.el || !a.el.isConnected }));
-    if (!items.length) {
+  }
+
+  /** Build the prompt for the page as it is right now. */
+  function currentPrompt() {
+    const items = readyAnnotations();
+    if (!items.length) return null;
+    const page = pageMeta();
+    return { page, items, text: buildPrompt({ page, annotations: items }) };
+  }
+
+  /**
+   * Submit is the send action, not a preview: the prompt goes to the agent when one
+   * is attached and always lands on the clipboard. It is read any time from the
+   * prompt button, so nothing pops up over the page unless it was asked for.
+   */
+  function submit() {
+    const built = currentPrompt();
+    if (!built) {
       ui.toast('Write something on at least one element');
       return;
     }
-    const page = pageMeta();
-    const text = buildPrompt({ page, annotations: items });
-    // Submit is also the clipboard action: the prompt is on the clipboard before the
-    // agent has answered, so the copy path never depends on the bridge.
+    const { page, items, text } = built;
     navigator.clipboard?.writeText(text).catch(() => {});
+    chrome.runtime
+      .sendMessage({
+        type: 'taptap:submitted',
+        prompt: text,
+        payload: buildPayload({ page, annotations: items }),
+        count: items.length,
+        url: location.href,
+        title: document.title,
+      })
+      .then((res) => {
+        ui.toast(
+          res?.ok
+            ? `Sent to the agent · ${items.length} annotation${items.length === 1 ? '' : 's'}`
+            : 'Copied — no agent attached',
+        );
+      })
+      .catch(() => ui.toast('Copied — no agent attached'));
+  }
+
+  function showPrompt() {
+    const built = currentPrompt();
+    if (!built) {
+      ui.toast('Write something on at least one element');
+      return;
+    }
     ui.showPrompt({
-      text,
-      count: items.length,
+      text: built.text,
+      count: built.items.length,
       onCopy: async (value) => {
         try {
           await navigator.clipboard.writeText(value);
@@ -431,19 +472,6 @@ function start() {
       },
       onClose: () => ui.hidePrompt(),
     });
-    // Hand the same thing to the service worker: if a local bridge is running, this
-    // is what reaches the agent that asked for the page, and the modal says so.
-    chrome.runtime
-      .sendMessage({
-        type: 'taptap:submitted',
-        prompt: text,
-        payload: buildPayload({ page, annotations: items }),
-        count: items.length,
-        url: location.href,
-        title: document.title,
-      })
-      .then((res) => ui.setDelivery(!!res?.ok))
-      .catch(() => ui.setDelivery(false));
   }
 
   // --- loop ----------------------------------------------------------------
